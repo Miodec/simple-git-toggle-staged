@@ -23,8 +23,9 @@ export function activate(context: vscode.ExtensionContext) {
           // Collect all files with their type
           type FileEntry = {
             path: string;
-            type: "modified" | "untracked" | "deleted" | "added";
+            type: "modified" | "untracked" | "deleted" | "added" | "renamed";
             isStaged: boolean;
+            oldPath?: string; // For renamed files
           };
           const files: FileEntry[] = [];
 
@@ -35,6 +36,20 @@ export function activate(context: vscode.ExtensionContext) {
 
             if (line.startsWith("??")) {
               files.push({ path: file, type: "untracked", isStaged: false });
+            } else if (stagedFlag === "R" || unstagedFlag === "R") {
+              // Handle renamed files: "R100 old_name -> new_name"
+              const renameParts = file.split(" -> ");
+              if (renameParts.length === 2) {
+                const oldPath = renameParts[0];
+                const newPath = renameParts[1];
+                const isStaged = stagedFlag === "R";
+                files.push({ 
+                  path: newPath, 
+                  type: "renamed", 
+                  isStaged: isStaged,
+                  oldPath: oldPath
+                });
+              }
             } else if (stagedFlag === "D") {
               files.push({ path: file, type: "deleted", isStaged: true });
             } else if (unstagedFlag === "D") {
@@ -83,6 +98,8 @@ export function activate(context: vscode.ExtensionContext) {
                 return "$(diff-removed)"; // red minus
               case "added":
                 return "$(diff-added)"; // green plus for new files
+              case "renamed":
+                return "$(diff-renamed)"; // rename icon
               default:
                 return "";
             }
@@ -98,6 +115,8 @@ export function activate(context: vscode.ExtensionContext) {
                 return "D";
               case "added":
                 return "A";
+              case "renamed":
+                return "R";
               default:
                 return "?";
             }
@@ -115,10 +134,21 @@ export function activate(context: vscode.ExtensionContext) {
           // Add staged files
           for (const f of stagedFiles) {
             let icon = typeIcon(f.type);
-            // let letter = typeLetter(f.type);
-            const fileName = f.path.split("/").pop() || f.path;
-            const dirPath = f.path.split("/").slice(0, -1).join("/");
             const letter = typeLetter(f.type);
+            
+            let fileName: string;
+            let dirPath: string;
+            
+            if (f.type === "renamed" && f.oldPath) {
+              const oldFileName = f.oldPath.split("/").pop() || f.oldPath;
+              const newFileName = f.path.split("/").pop() || f.path;
+              fileName = `${oldFileName} → ${newFileName}`;
+              dirPath = f.path.split("/").slice(0, -1).join("/");
+            } else {
+              fileName = f.path.split("/").pop() || f.path;
+              dirPath = f.path.split("/").slice(0, -1).join("/");
+            }
+            
             items.push({
               label: `${icon} ${letter} — ${fileName}`,
               description: dirPath || ".",
@@ -135,10 +165,21 @@ export function activate(context: vscode.ExtensionContext) {
           // Add other files
           for (const f of otherFiles) {
             let icon = typeIcon(f.type);
-            // let letter = typeLetter(f.type);
-            const fileName = f.path.split("/").pop() || f.path;
-            const dirPath = f.path.split("/").slice(0, -1).join("/");
             const letter = typeLetter(f.type);
+            
+            let fileName: string;
+            let dirPath: string;
+            
+            if (f.type === "renamed" && f.oldPath) {
+              const oldFileName = f.oldPath.split("/").pop() || f.oldPath;
+              const newFileName = f.path.split("/").pop() || f.path;
+              fileName = `${oldFileName} → ${newFileName}`;
+              dirPath = f.path.split("/").slice(0, -1).join("/");
+            } else {
+              fileName = f.path.split("/").pop() || f.path;
+              dirPath = f.path.split("/").slice(0, -1).join("/");
+            }
+            
             items.push({
               label: `${icon} ${letter} — ${fileName}`,
               description: dirPath || ".",
@@ -155,32 +196,57 @@ export function activate(context: vscode.ExtensionContext) {
             return;
           }
 
-          // Process files sequentially to avoid git conflicts
+          // Separate files by operation type
+          const filesToStage: string[] = [];
+          const filesToUnstage: string[] = [];
+
           for (const pick of picks) {
             if (!pick.file) {
               continue; // Skip separator items
             }
 
-            const filePath = pick.file.path;
-            try {
-              if (pick.file.isStaged) {
-                await execAsync(`git reset HEAD "${filePath}"`, {
-                  cwd: vscode.workspace.rootPath,
-                });
-                vscode.window.showInformationMessage(`Unstaged: ${filePath}`);
+            if (pick.file.isStaged) {
+              if (pick.file.type === "renamed" && pick.file.oldPath) {
+                // For renamed files, we need to unstage both the old path (deletion) and new path (addition)
+                filesToUnstage.push(pick.file.oldPath);
+                filesToUnstage.push(pick.file.path);
               } else {
-                await execAsync(`git add "${filePath}"`, {
-                  cwd: vscode.workspace.rootPath,
-                });
-                vscode.window.showInformationMessage(`Staged: ${filePath}`);
+                filesToUnstage.push(pick.file.path);
               }
-            } catch (err: any) {
-              const action = pick.file.isStaged ? "unstage" : "stage";
-              console.error(`Failed to ${action}:`, err);
-              vscode.window.showErrorMessage(
-                `Failed to ${action}: ${filePath} - ${err.message || err}`
+            } else {
+              filesToStage.push(pick.file.path);
+            }
+          }
+
+          try {
+            // Batch unstage files
+            if (filesToUnstage.length > 0) {
+              const quotedFiles = filesToUnstage.map((f) => `"${f}"`).join(" ");
+              await execAsync(`git reset HEAD ${quotedFiles}`, {
+                cwd: vscode.workspace.rootPath,
+              });
+              const fileText = filesToUnstage.length === 1 ? "file" : "files";
+              vscode.window.showInformationMessage(
+                `Unstaged ${filesToUnstage.length} ${fileText}`
               );
             }
+
+            // Batch stage files
+            if (filesToStage.length > 0) {
+              const quotedFiles = filesToStage.map((f) => `"${f}"`).join(" ");
+              await execAsync(`git add ${quotedFiles}`, {
+                cwd: vscode.workspace.rootPath,
+              });
+              const fileText = filesToStage.length === 1 ? "file" : "files";
+              vscode.window.showInformationMessage(
+                `Staged ${filesToStage.length} ${fileText}`
+              );
+            }
+          } catch (err: any) {
+            console.error("Failed to process files:", err);
+            vscode.window.showErrorMessage(
+              `Failed to process files: ${err.message || err}`
+            );
           }
         }
       );
