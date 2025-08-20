@@ -15,7 +15,7 @@
     "commands": [
       {
         "command": "gitAddCommand.toggleFiles",
-        "title": "Git Toggle Stage..."
+        "title": "Simple Git Toggle Staged..."
       }
     ]
   },
