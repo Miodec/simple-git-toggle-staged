@@ -43,11 +43,11 @@ export function activate(context: vscode.ExtensionContext) {
                 const oldPath = renameParts[0];
                 const newPath = renameParts[1];
                 const isStaged = stagedFlag === "R";
-                files.push({ 
-                  path: newPath, 
-                  type: "renamed", 
+                files.push({
+                  path: newPath,
+                  type: "renamed",
                   isStaged: isStaged,
-                  oldPath: oldPath
+                  oldPath: oldPath,
                 });
               }
             } else if (stagedFlag === "D") {
@@ -135,10 +135,10 @@ export function activate(context: vscode.ExtensionContext) {
           for (const f of stagedFiles) {
             let icon = typeIcon(f.type);
             const letter = typeLetter(f.type);
-            
+
             let fileName: string;
             let dirPath: string;
-            
+
             if (f.type === "renamed" && f.oldPath) {
               const oldFileName = f.oldPath.split("/").pop() || f.oldPath;
               const newFileName = f.path.split("/").pop() || f.path;
@@ -148,7 +148,7 @@ export function activate(context: vscode.ExtensionContext) {
               fileName = f.path.split("/").pop() || f.path;
               dirPath = f.path.split("/").slice(0, -1).join("/");
             }
-            
+
             items.push({
               label: `${icon} ${letter} — ${fileName}`,
               description: dirPath || ".",
@@ -166,10 +166,10 @@ export function activate(context: vscode.ExtensionContext) {
           for (const f of otherFiles) {
             let icon = typeIcon(f.type);
             const letter = typeLetter(f.type);
-            
+
             let fileName: string;
             let dirPath: string;
-            
+
             if (f.type === "renamed" && f.oldPath) {
               const oldFileName = f.oldPath.split("/").pop() || f.oldPath;
               const newFileName = f.path.split("/").pop() || f.path;
@@ -179,7 +179,7 @@ export function activate(context: vscode.ExtensionContext) {
               fileName = f.path.split("/").pop() || f.path;
               dirPath = f.path.split("/").slice(0, -1).join("/");
             }
-            
+
             items.push({
               label: `${icon} ${letter} — ${fileName}`,
               description: dirPath || ".",
